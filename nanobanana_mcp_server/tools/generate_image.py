@@ -9,10 +9,10 @@ from fastmcp.tools.tool import ToolResult
 from mcp.types import TextContent
 from pydantic import Field
 
-from ..config.constants import MAX_INPUT_IMAGES, MAX_INPUT_IMAGES_BY_TIER
-from ..config.settings import ModelTier, ThinkingLevel
+from ..config.constants import MAX_INPUT_IMAGES
+from ..config.settings import MODEL_ID, MODEL_NAME, ThinkingLevel
 from ..core.exceptions import ValidationError
-from ..utils.validation_utils import validate_output_path
+from ..utils.validation_utils import validate_output_path, validate_resolution
 
 
 def register_generate_image_tool(server: FastMCP):
@@ -20,10 +20,13 @@ def register_generate_image_tool(server: FastMCP):
 
     @server.tool(
         annotations={
-            "title": "Generate or edit images (Multi-Model: Flash & Pro)",
+            "title": "Generate or edit images (Nano Banana 3)",
             "readOnlyHint": True,
             "openWorldHint": True,
-        }
+        },
+        # Saved agents, Apps and old threads still send model_tier: it stays accepted and ignored,
+        # but is no longer advertised since there is a single model.
+        exclude_args=["model_tier"],
     )
     def generate_image(
         prompt: Annotated[
@@ -52,7 +55,7 @@ def register_generate_image_tool(server: FastMCP):
                 description="Input images, in order. The FIRST one is the image being edited "
                 "(its scene, subjects and faces are preserved); the following ones are "
                 "references whose subjects, characters or styles get brought into it. "
-                "Up to 14 with the 'nb2' and 'pro' tiers, 3 with 'flash'. "
+                "Up to 14 images. "
                 "Pass a single path to plainly edit one image, none to generate from scratch."
             ),
         ] = None,
@@ -84,32 +87,26 @@ def register_generate_image_tool(server: FastMCP):
         ] = "auto",
         model_tier: Annotated[
             str | None,
-            Field(
-                description="Model tier: 'flash' (legacy, 1024px), 'nb2' (4K at Flash speed, default), "
-                "'pro' (max quality, 4K), 'nb3' (Nano Banana 3, up to 8K; never chosen by 'auto'), "
-                "or 'auto' (smart selection). "
-                "Default: 'auto' - automatically selects nb2 or pro based on prompt."
-            ),
-        ] = "auto",
+            Field(description="Deprecated and ignored: gemini-nano-banana-3 is the only model."),
+        ] = None,
         resolution: Annotated[
             str | None,
             Field(
-                description="Output resolution: 'high', '8k', '4k', '2k', '1k'. "
-                "4K and 2K available with 'nb2', 'nb3' and 'pro' models; 8K only with 'nb3'. Default: 'high'."
+                description="Output size: '1k', '2k', '4k', '8k' or 'high' (= 1k). "
+                "Any other value (e.g. '0.5k') is rejected. Default: 'high'."
             ),
         ] = "high",
         thinking_level: Annotated[
             str | None,
             Field(
                 description="Reasoning depth hint: 'low' (faster), 'high' (better quality). "
-                "Applied to the 'nb2' model; 'high' also biases auto-selection toward Pro. "
-                "Default: None (auto)."
+                "Default: None (model default)."
             ),
         ] = None,
         enable_grounding: Annotated[
             bool,
             Field(
-                description="Enable Google Search grounding for factual accuracy (NB2 and Pro models). "
+                description="Enable Google Search grounding for factual accuracy . "
                 "Useful for real-world subjects. Default: true."
             ),
         ] = True,
@@ -121,7 +118,7 @@ def register_generate_image_tool(server: FastMCP):
             Field(
                 description="Optional output aspect ratio (e.g., '16:9'). "
                 "Standard: 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9. "
-                "Extreme (nb2 and nb3 only): 4:1, 1:4, 8:1, 1:8."
+                "Extreme: 4:1, 1:4, 8:1, 1:8."
             ),
         ] = None,
         output_path: Annotated[
@@ -150,7 +147,7 @@ def register_generate_image_tool(server: FastMCP):
         1. Pure generation: Just provide a prompt to create new images
         2. Editing / fusion: pass input_image_paths — the first image is the one being edited
            (its scene and subjects are preserved), the rest are references to blend in.
-           Up to 14 images with the 'nb2' and 'pro' tiers, 3 with 'flash'.
+           Up to 14 images.
         3. File ID editing: Edit previously uploaded images using Files API ID
 
         Automatically detects mode based on parameters or can be explicitly controlled.
@@ -177,7 +174,7 @@ def register_generate_image_tool(server: FastMCP):
 
             logger.info(
                 f"Generate image request: prompt='{prompt[:50]}...', n={n}, "
-                f"paths={input_image_paths}, model_tier={model_tier}, aspect_ratio={aspect_ratio}, "
+                f"paths={input_image_paths}, aspect_ratio={aspect_ratio}, "
                 f"output_path={output_path}"
             )
 
@@ -192,14 +189,9 @@ def register_generate_image_tool(server: FastMCP):
             if mode == "auto":
                 detected_mode = "edit" if (file_id or input_image_paths) else "generate"
 
-            # Parse model tier
-            try:
-                tier = ModelTier(model_tier) if model_tier else ModelTier.AUTO
-            except ValueError:
-                logger.warning(f"Invalid model_tier '{model_tier}', defaulting to AUTO")
-                tier = ModelTier.AUTO
+            validate_resolution(resolution)
 
-            # Validate thinking level for Pro model
+            # Validate thinking level
             try:
                 if thinking_level:
                     _ = ThinkingLevel(thinking_level)  # Just validate
@@ -207,44 +199,20 @@ def register_generate_image_tool(server: FastMCP):
                 logger.warning(f"Invalid thinking_level '{thinking_level}', defaulting to HIGH")
                 thinking_level = "high"
 
-            # Get model selector to determine which model to use
-            from ..services import get_model_selector
+            from ..services import get_nb3_image_service
 
-            model_selector = get_model_selector()
-
-            # Select model based on prompt and parameters
-            selected_service, selected_tier = model_selector.select_model(
-                prompt=prompt,
-                requested_tier=tier,
-                n=n,
-                resolution=resolution,
-                input_images=input_image_paths,
-                thinking_level=thinking_level,
-                enable_grounding=enable_grounding,
-            )
-
-            model_info = model_selector.get_model_info(selected_tier)
-            logger.info(
-                f"Selected {model_info['emoji']} {model_info['name']} "
-                f"({selected_tier.value}) for this request"
-            )
+            selected_service = get_nb3_image_service()
+            logger.info(f"Using {MODEL_NAME} ({MODEL_ID})")
 
             # Validation
             if mode not in ["auto", "generate", "edit"]:
                 raise ValidationError("Mode must be 'auto', 'generate', or 'edit'")
 
             if input_image_paths:
-                tier_cap = MAX_INPUT_IMAGES_BY_TIER.get(selected_tier.value, MAX_INPUT_IMAGES)
-                if len(input_image_paths) > tier_cap:
+                if len(input_image_paths) > MAX_INPUT_IMAGES:
                     raise ValidationError(
-                        f"{len(input_image_paths)} input images given but the "
-                        f"'{selected_tier.value}' tier accepts at most {tier_cap}. "
-                        + (
-                            "Use model_tier='nb2' or 'pro' to go up to "
-                            f"{MAX_INPUT_IMAGES}, or drop the least important references."
-                            if tier_cap < MAX_INPUT_IMAGES
-                            else "Drop the least important references."
-                        )
+                        f"{len(input_image_paths)} input images given but at most "
+                        f"{MAX_INPUT_IMAGES} are accepted. Drop the least important references."
                     )
 
                 # Validate that all files exist
@@ -260,82 +228,59 @@ def register_generate_image_tool(server: FastMCP):
                     raise ValidationError("Edit mode requires either file_id or input_image_paths")
 
             # Get enhanced image service (workflows.md + Files API + DB)
-            enhanced_image_service = _get_enhanced_image_service()
-
             # Execute based on detected mode
             if detected_mode == "edit":
-                if selected_tier == ModelTier.FLASH:
-                    # Flash edit path uses EnhancedImageService (workflows.md + Files API)
-                    if file_id:
-                        logger.info(
-                            f"Edit mode (FLASH): using file_id {file_id}, output_path={output_path}"
-                        )
-                        thumbnail_images, metadata = enhanced_image_service.edit_image_by_file_id(
-                            file_id=file_id, edit_prompt=prompt, output_path=output_path
-                        )
-                    else:
-                        # Edit by file path
-                        logger.info(
-                            f"Edit mode (FLASH): using file path {input_image_paths[0]}, output_path={output_path}"
-                        )
-                        thumbnail_images, metadata = enhanced_image_service.edit_image_by_path(
-                            instruction=prompt,
-                            file_path=input_image_paths[0],
-                            output_path=output_path,
-                        )
+                # For file_id, prefer file_data parts to avoid downloading / base64.
+                if file_id:
+                    from ..services import get_files_api_service
+
+                    files_api_service = get_files_api_service()
+                    file_data_part = files_api_service.create_file_data_part(file_id)
+                    logger.info(
+                        f"Edit mode: using file_id {file_id}, output_path={output_path}"
+                    )
+                    thumbnail_images, metadata = selected_service.edit_images(
+                        instruction=prompt,
+                        file_data_part=file_data_part,
+                        output_path=output_path,
+                        thinking_level=(
+                            ThinkingLevel(thinking_level)
+                            if thinking_level
+                            else None
+                        ),
+                        use_storage=True,
+                    )
+                    for meta in metadata:
+                        if isinstance(meta, dict):
+                            meta.setdefault("parent_file_id", file_id)
                 else:
-                    # PRO / NB2 edit path uses ProImageService (selected_service)
-                    # For file_id, prefer file_data parts to avoid downloading / base64.
-                    if file_id:
-                        from ..services import get_files_api_service
+                    # Edit by file path (read bytes locally). The first path is the image
+                    # being edited; anything after it rides along as a reference.
+                    src_path = input_image_paths[0]
+                    reference_paths = input_image_paths[1:]
+                    logger.info(
+                        f"Edit mode: using file path {src_path} "
+                        f"with {len(reference_paths)} reference image(s), output_path={output_path}"
+                    )
+                    base64_data, mime_type = _load_image_as_b64(src_path)
+                    reference_images = [_load_image_as_b64(p) for p in reference_paths]
 
-                        files_api_service = get_files_api_service()
-                        file_data_part = files_api_service.create_file_data_part(file_id)
-                        logger.info(
-                            f"Edit mode ({selected_tier.value.upper()}): using file_id {file_id}, output_path={output_path}"
-                        )
-                        thumbnail_images, metadata = selected_service.edit_images(
-                            instruction=prompt,
-                            file_data_part=file_data_part,
-                            output_path=output_path,
-                            thinking_level=(
-                                ThinkingLevel(thinking_level)
-                                if (thinking_level and selected_tier in (ModelTier.NB2, ModelTier.NB3))
-                                else None
-                            ),
-                            use_storage=True,
-                        )
-                        for meta in metadata:
-                            if isinstance(meta, dict):
-                                meta.setdefault("parent_file_id", file_id)
-                    else:
-                        # Edit by file path (read bytes locally). The first path is the image
-                        # being edited; anything after it rides along as a reference.
-                        src_path = input_image_paths[0]
-                        reference_paths = input_image_paths[1:]
-                        logger.info(
-                            f"Edit mode ({selected_tier.value.upper()}): using file path {src_path} "
-                            f"with {len(reference_paths)} reference image(s), output_path={output_path}"
-                        )
-                        base64_data, mime_type = _load_image_as_b64(src_path)
-                        reference_images = [_load_image_as_b64(p) for p in reference_paths]
-
-                        thumbnail_images, metadata = selected_service.edit_images(
-                            instruction=prompt,
-                            base_image_b64=base64_data,
-                            mime_type=mime_type,
-                            reference_images=reference_images or None,
-                            output_path=output_path,
-                            thinking_level=(
-                                ThinkingLevel(thinking_level)
-                                if (thinking_level and selected_tier in (ModelTier.NB2, ModelTier.NB3))
-                                else None
-                            ),
-                            use_storage=True,
-                        )
-                        for meta in metadata:
-                            if isinstance(meta, dict):
-                                meta.setdefault("source_path", src_path)
+                    thumbnail_images, metadata = selected_service.edit_images(
+                        instruction=prompt,
+                        base_image_b64=base64_data,
+                        mime_type=mime_type,
+                        reference_images=reference_images or None,
+                        output_path=output_path,
+                        thinking_level=(
+                            ThinkingLevel(thinking_level)
+                            if thinking_level
+                            else None
+                        ),
+                        use_storage=True,
+                    )
+                    for meta in metadata:
+                        if isinstance(meta, dict):
+                            meta.setdefault("source_path", src_path)
 
             else:
                 # Generation mode (with optional input images for conditioning)
@@ -351,54 +296,19 @@ def register_generate_image_tool(server: FastMCP):
 
                 # Generate images following workflows.md pattern:
                 # M->G->FS->F->D (save full-res, create thumbnail, upload to Files API, track in DB)
-                # Route to correct service based on selected model tier
-                if selected_tier == ModelTier.PRO:
-                    # Use Pro service for high-quality generation
-                    logger.info(f"Using PRO model: {model_info['model_id']}")
-                    if aspect_ratio:
-                        logger.info(f"Using aspect ratio: {aspect_ratio}")
-                    if output_path:
-                        logger.info(f"Using output path: {output_path}")
-                    thumbnail_images, metadata = selected_service.generate_images(
-                        prompt=prompt,
-                        n=n,
-                        resolution=resolution,
-                        aspect_ratio=aspect_ratio,
-                        output_path=output_path,
-                        enable_grounding=enable_grounding,
-                        negative_prompt=negative_prompt,
-                        system_instruction=system_instruction,
-                        input_images=input_images,
-                        use_storage=True,
-                    )
-                elif selected_tier in (ModelTier.NB2, ModelTier.NB3):
-                    # Use NB2/NB3 service (Flash speed + Pro quality, supports thinking)
-                    logger.info(f"Using {selected_tier.value.upper()} model: {model_info['model_id']}")
-                    thumbnail_images, metadata = selected_service.generate_images(
-                        prompt=prompt,
-                        n=n,
-                        resolution=resolution,
-                        aspect_ratio=aspect_ratio,
-                        output_path=output_path,
-                        thinking_level=ThinkingLevel(thinking_level) if thinking_level else None,
-                        enable_grounding=enable_grounding,
-                        negative_prompt=negative_prompt,
-                        system_instruction=system_instruction,
-                        input_images=input_images,
-                        use_storage=True,
-                    )
-                else:
-                    # Use Flash service (via enhanced_image_service) for speed
-                    logger.info(f"Using FLASH model: {model_info['model_id']}")
-                    thumbnail_images, metadata = enhanced_image_service.generate_images(
-                        prompt=prompt,
-                        n=n,
-                        negative_prompt=negative_prompt,
-                        system_instruction=system_instruction,
-                        input_images=input_images,
-                        aspect_ratio=aspect_ratio,
-                        output_path=output_path,
-                    )
+                thumbnail_images, metadata = selected_service.generate_images(
+                    prompt=prompt,
+                    n=n,
+                    resolution=resolution,
+                    aspect_ratio=aspect_ratio,
+                    output_path=output_path,
+                    thinking_level=ThinkingLevel(thinking_level) if thinking_level else None,
+                    enable_grounding=enable_grounding,
+                    negative_prompt=negative_prompt,
+                    system_instruction=system_instruction,
+                    input_images=input_images,
+                    use_storage=True,
+                )
 
             # Resolve return_full_image: tool param > server config > env var > default (false)
             effective_return_full_image = return_full_image
@@ -470,26 +380,16 @@ def register_generate_image_tool(server: FastMCP):
 
                 # Build summary with mode-specific information
                 action_verb = "Edited" if detected_mode == "edit" else "Generated"
-                model_name = model_info["name"]
-                model_emoji = model_info["emoji"]
                 summary_lines = [
-                    f"✅ {action_verb} {len(metadata)} image(s) with {model_emoji} {model_name}.",
-                    f"📊 **Model**: {selected_tier.value.upper()} tier",
+                    f"✅ {action_verb} {len(metadata)} image(s) with 🍌 {MODEL_NAME}.",
+                    f"📏 **Resolution**: {resolution}",
                 ]
-
-                # Add model-specific information
-                if selected_tier == ModelTier.PRO:
-                    summary_lines.append(f"📏 **Resolution**: {resolution}")
-                    if enable_grounding:
-                        summary_lines.append("🔍 **Grounding**: Enabled (Google Search)")
-                elif selected_tier in (ModelTier.NB2, ModelTier.NB3):
-                    if thinking_level:
-                        summary_lines.append(f"🧠 **Thinking Level**: {thinking_level}")
-                    summary_lines.append(f"📏 **Resolution**: {resolution}")
-                    if enable_grounding:
-                        summary_lines.append("🔍 **Grounding**: Enabled (Google Search)")
-                    if aspect_ratio in ("4:1", "1:4", "8:1", "1:8"):
-                        summary_lines.append(f"📐 **Extreme Aspect Ratio**: {aspect_ratio}")
+                if thinking_level:
+                    summary_lines.append(f"🧠 **Thinking Level**: {thinking_level}")
+                if enable_grounding:
+                    summary_lines.append("🔍 **Grounding**: Enabled (Google Search)")
+                if aspect_ratio in ("4:1", "1:4", "8:1", "1:8"):
+                    summary_lines.append(f"📐 **Extreme Aspect Ratio**: {aspect_ratio}")
                 summary_lines.append("")  # Blank line
 
                 # Add source information based on mode and inputs
@@ -552,14 +452,12 @@ def register_generate_image_tool(server: FastMCP):
             structured_content = {
                 "mode": detected_mode,
                 "return_full_image": bool(effective_return_full_image),
-                "model_tier": selected_tier.value,
-                "model_name": model_info["name"],
-                "model_id": model_info["model_id"],
-                "requested_tier": model_tier,
-                "auto_selected": tier == ModelTier.AUTO,
-                "thinking_level": thinking_level if selected_tier in (ModelTier.NB2, ModelTier.NB3) else None,
+                "model_tier": "nb3",
+                "model_name": MODEL_NAME,
+                "model_id": MODEL_ID,
+                "thinking_level": thinking_level,
                 "resolution": resolution,
-                "grounding_enabled": enable_grounding if selected_tier in (ModelTier.PRO, ModelTier.NB2, ModelTier.NB3) else False,
+                "grounding_enabled": enable_grounding,
                 "requested": n,
                 "returned": len(thumbnail_images),
                 "negative_prompt_applied": bool(negative_prompt),
@@ -633,10 +531,3 @@ def _load_image_as_b64(path: str) -> tuple[str, str]:
         mime_type = "image/png"
 
     return base64.b64encode(image_bytes).decode("utf-8"), mime_type
-
-
-def _get_enhanced_image_service():
-    """Get the enhanced image service instance."""
-    from ..services import get_enhanced_image_service
-
-    return get_enhanced_image_service()

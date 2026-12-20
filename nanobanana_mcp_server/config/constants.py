@@ -14,10 +14,7 @@ TEMP_FILE_SUFFIX = ".tmp"
 # up to 14 reference images — the legacy Gemini 2.5 Flash Image path never went past 3.
 # https://ai.google.dev/gemini-api/docs/image-generation
 MAX_INPUT_IMAGES_BY_TIER = {
-    "flash": 3,
-    "nb2": 14,
     "nb3": 14,
-    "pro": 14,
 }
 
 # Kept for callers that predate the per-tier caps; equals the highest supported value.

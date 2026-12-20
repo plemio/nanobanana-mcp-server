@@ -9,14 +9,8 @@ from ..core.exceptions import ADCConfigurationError
 from .constants import AUTH_ERROR_MESSAGES
 
 
-class ModelTier(str, Enum):
-    """Model selection options."""
-
-    FLASH = "flash"  # Speed-optimized (Gemini 2.5 Flash)
-    PRO = "pro"  # Quality-optimized (Gemini 3 Pro)
-    NB2 = "nb2"  # Nano Banana 2 (Gemini 3.1 Flash Image — Flash speed + Pro quality)
-    NB3 = "nb3"  # Nano Banana 3 (gemini-nano-banana-3, explicit choice only, up to 8K)
-    AUTO = "auto"  # Automatic selection
+MODEL_ID = "gemini-nano-banana-3"
+MODEL_NAME = "Gemini Nano Banana 3"
 
 
 class AuthMethod(Enum):
@@ -134,21 +128,10 @@ class BaseModelConfig:
 
 
 @dataclass
-class FlashImageConfig(BaseModelConfig):
-    """Gemini 2.5 Flash Image configuration (speed-optimized)."""
-
-    model_name: str = "gemini-2.5-flash-image"
-    max_resolution: int = 1024
-    supports_thinking: bool = False
-    supports_grounding: bool = False
-    supports_media_resolution: bool = False
-
-
-@dataclass
 class ProImageConfig(BaseModelConfig):
-    """Gemini 3 Pro Image configuration (quality-optimized)."""
+    """Shared configuration of the Gemini 3 image models."""
 
-    model_name: str = "gemini-3-pro-image-preview"
+    model_name: str = MODEL_ID
     max_resolution: int = 3840  # 4K
     default_resolution: str = "high"  # low/medium/high
     default_thinking_level: ThinkingLevel = ThinkingLevel.HIGH
@@ -163,79 +146,21 @@ class ProImageConfig(BaseModelConfig):
 
 
 @dataclass
-class NanoBanana2Config(ProImageConfig):
-    """Gemini 3.1 Flash Image configuration (Flash speed + Pro quality)."""
-
-    model_name: str = "gemini-3.1-flash-image-preview"
-    request_timeout: int = 60  # Flash-speed model
-    supports_thinking: bool = True  # Supports Minimal/High/Dynamic thinking
-    supports_extreme_aspect_ratios: bool = True  # 4:1, 1:4, 8:1, 1:8
-
-
-@dataclass
-class NanoBanana3Config(NanoBanana2Config):
+class NanoBanana3Config(ProImageConfig):
     """Gemini Nano Banana 3 configuration (explicit tier only; 1K/2K/4K/8K)."""
 
-    model_name: str = "gemini-nano-banana-3"
+    model_name: str = MODEL_ID
+    request_timeout: int = 60
+    supports_thinking: bool = True
+    supports_extreme_aspect_ratios: bool = True  # 4:1, 1:4, 8:1, 1:8
     supports_8k: bool = True
-
-
-@dataclass
-class ModelSelectionConfig:
-    """Configuration for intelligent model selection."""
-
-    default_tier: ModelTier = ModelTier.AUTO
-    auto_quality_keywords: list[str] = field(
-        default_factory=lambda: [
-            "4k",
-            "high quality",
-            "professional",
-            "production",
-            "high-res",
-            "high resolution",
-            "detailed",
-            "sharp",
-            "crisp",
-            "hd",
-            "ultra",
-            "premium",
-            "magazine",
-            "print",
-        ]
-    )
-    auto_speed_keywords: list[str] = field(
-        default_factory=lambda: [
-            "quick",
-            "fast",
-            "draft",
-            "prototype",
-            "sketch",
-            "rapid",
-            "rough",
-            "temporary",
-            "test",
-        ]
-    )
-
-    @classmethod
-    def from_env(cls) -> "ModelSelectionConfig":
-        """Load model selection config from environment."""
-        load_dotenv()
-
-        model_tier_str = os.getenv("NANOBANANA_MODEL", "auto").lower()
-        try:
-            default_tier = ModelTier(model_tier_str)
-        except ValueError:
-            default_tier = ModelTier.AUTO
-
-        return cls(default_tier=default_tier)
 
 
 @dataclass
 class GeminiConfig:
     """Legacy Gemini API configuration (backward compatibility)."""
 
-    model_name: str = "gemini-2.5-flash-image"
+    model_name: str = MODEL_ID
     max_images_per_request: int = 4
     max_inline_image_size: int = 20 * 1024 * 1024  # 20MB
     default_image_format: str = "png"

@@ -9,9 +9,8 @@ from google.genai import types as gx
 from ..config.settings import (
     AuthMethod,
     BaseModelConfig,
-    FlashImageConfig,
     GeminiConfig,
-    NanoBanana2Config,
+    NanoBanana3Config,
     ProImageConfig,
     ServerConfig,
 )
@@ -24,7 +23,7 @@ class GeminiClient:
     def __init__(
         self,
         config: ServerConfig,
-        gemini_config: GeminiConfig | BaseModelConfig | FlashImageConfig | ProImageConfig,
+        gemini_config: GeminiConfig | BaseModelConfig | ProImageConfig,
     ):
         self.config = config
         self.gemini_config = gemini_config
@@ -236,29 +235,10 @@ class GeminiClient:
             if param in config:
                 filtered[param] = config[param]
 
-        # NB2-specific parameters
-        if isinstance(self.gemini_config, NanoBanana2Config):
+        if isinstance(self.gemini_config, NanoBanana3Config):
             if "thinking_level" in config:
                 filtered["thinking_config"] = gx.ThinkingConfig(
                     thinking_level=gx.ThinkingLevel[config["thinking_level"].upper()]
-                )
-
-        # Pro-specific parameters - thinking_level is NOT supported by gemini-3-pro-image-preview
-        elif isinstance(self.gemini_config, ProImageConfig):
-            # Resolution is handled via ImageConfig.image_size, not here
-            # Grounding is controlled via prompt/system instructions
-            if "thinking_level" in config:
-                self.logger.info(
-                    "Note: thinking_level is not supported by gemini-3-pro-image-preview, ignoring"
-                )
-
-        else:
-            # Flash model - warn if Pro parameters are used
-            pro_params = ["thinking_level", "media_resolution", "output_resolution"]
-            used_pro_params = [p for p in pro_params if p in config]
-            if used_pro_params:
-                self.logger.warning(
-                    f"Pro-only parameters ignored for Flash model: {used_pro_params}"
                 )
 
         return filtered

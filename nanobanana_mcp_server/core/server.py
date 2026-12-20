@@ -26,10 +26,8 @@ class NanoBananaMCP:
         """Get server description and instructions."""
         return (
             "This server exposes image generation & editing powered by "
-            "Gemini 3.1 Flash Image (aka 'nano banana 2') by default — "
-            "Flash-speed generation with 4K resolution, Google Search grounding, "
-            "and subject consistency. Also supports Gemini 3 Pro Image for maximum "
-            "reasoning quality, and legacy Gemini 2.5 Flash Image. "
+            "Gemini Nano Banana 3 (gemini-nano-banana-3), the only model: 1K, 2K, 4K and 8K "
+            "output, Google Search grounding, extreme aspect ratios and configurable thinking. "
             "Returns images as real MCP image content blocks, and also provides structured "
             "JSON with metadata and reproducibility hints."
         )

@@ -208,6 +208,18 @@ def validate_timeout_seconds(
         raise ValidationError(f"Timeout must be at most {max_timeout} seconds")
 
 
+SUPPORTED_RESOLUTIONS = ("high", "1k", "2k", "4k", "8k")
+
+
+def validate_resolution(resolution: str | None) -> None:
+    """Reject any output size gemini-nano-banana-3 does not document (e.g. 0.5k)."""
+    if resolution is None or resolution.strip().lower() not in SUPPORTED_RESOLUTIONS:
+        raise ValidationError(
+            f"Unsupported resolution: '{resolution}'. "
+            "Supported values: 1k, 2k, 4k, 8k ('high' means 1k). There is no 0.5k size."
+        )
+
+
 def validate_aspect_ratio_string(aspect_ratio: str, *, allow_extreme: bool = False) -> None:
     """
     Validate aspect ratio string format and supported values.

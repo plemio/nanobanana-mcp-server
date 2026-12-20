@@ -224,20 +224,6 @@ def test_pro_generate_surfaces_the_block_instead_of_a_typeerror(monkeypatch):
 # --------------------------------------------------------------------------------------
 
 
-class _FakeModelSelector:
-    def __init__(self, *, selected_service, selected_tier, model_id: str, name: str):
-        self._selected_service = selected_service
-        self._selected_tier = selected_tier
-        self._model_id = model_id
-        self._name = name
-
-    def select_model(self, *args, **kwargs):
-        return self._selected_service, self._selected_tier
-
-    def get_model_info(self, tier):
-        return {"tier": tier.value, "name": self._name, "model_id": self._model_id, "emoji": "🧪"}
-
-
 class _FakeProLikeService:
     def __init__(self):
         self.calls = []
@@ -261,17 +247,6 @@ class _FakeProLikeService:
         return self._result()
 
 
-class _FakeEnhancedImageService:
-    def __init__(self):
-        self.calls = []
-
-    def edit_image_by_path(self, **kwargs):
-        self.calls.append(("path", kwargs))
-        return [MCPImage(data=b"thumb", format="jpeg")], [
-            {"full_path": os.path.join(os.getcwd(), "out.png"), "width": 1, "height": 1}
-        ]
-
-
 def _get_generate_image_fn():
     from nanobanana_mcp_server.tools.generate_image import register_generate_image_tool
 
@@ -291,25 +266,17 @@ def _images(tmp_path, count: int) -> list[str]:
     return paths
 
 
-def _wire(monkeypatch, service, tier, enhanced=None):
-    selector = _FakeModelSelector(
-        selected_service=service, selected_tier=tier, model_id="m", name="Model"
-    )
-    monkeypatch.setattr("nanobanana_mcp_server.services.get_model_selector", lambda: selector)
-    monkeypatch.setattr(
-        "nanobanana_mcp_server.tools.generate_image._get_enhanced_image_service",
-        lambda: enhanced or _FakeEnhancedImageService(),
-    )
+def _wire(monkeypatch, service):
+    monkeypatch.setattr("nanobanana_mcp_server.services.get_nb3_image_service", lambda: service)
 
 
 @pytest.mark.unit
 def test_input_image_paths_array_is_accepted(monkeypatch, tmp_path):
     """The array form mirrors the OpenAI image tool's ``images`` parameter."""
-    from nanobanana_mcp_server.config.settings import ModelTier
 
     gen_fn = _get_generate_image_fn()
     pro = _FakeProLikeService()
-    _wire(monkeypatch, pro, ModelTier.PRO)
+    _wire(monkeypatch, pro)
 
     paths = _images(tmp_path, 5)
     result = gen_fn(prompt="fuse these", model_tier="pro", input_image_paths=paths)
@@ -321,11 +288,10 @@ def test_input_image_paths_array_is_accepted(monkeypatch, tmp_path):
 @pytest.mark.unit
 def test_several_reference_images_edit_rather_than_regenerate(monkeypatch, tmp_path):
     """>1 image used to fall through to generate mode, losing the source image's subjects."""
-    from nanobanana_mcp_server.config.settings import ModelTier
 
     gen_fn = _get_generate_image_fn()
     pro = _FakeProLikeService()
-    _wire(monkeypatch, pro, ModelTier.PRO)
+    _wire(monkeypatch, pro)
 
     paths = _images(tmp_path, 3)
     result = gen_fn(
@@ -344,11 +310,10 @@ def test_several_reference_images_edit_rather_than_regenerate(monkeypatch, tmp_p
 
 @pytest.mark.unit
 def test_legacy_scalar_slots_still_work(monkeypatch, tmp_path):
-    from nanobanana_mcp_server.config.settings import ModelTier
 
     gen_fn = _get_generate_image_fn()
     pro = _FakeProLikeService()
-    _wire(monkeypatch, pro, ModelTier.PRO)
+    _wire(monkeypatch, pro)
 
     a, b, c = _images(tmp_path, 3)
     result = gen_fn(
@@ -361,11 +326,10 @@ def test_legacy_scalar_slots_still_work(monkeypatch, tmp_path):
 @pytest.mark.unit
 def test_the_array_wins_over_the_legacy_slots(monkeypatch, tmp_path):
     """Order decides which image is edited, so the two forms must not interleave."""
-    from nanobanana_mcp_server.config.settings import ModelTier
 
     gen_fn = _get_generate_image_fn()
     pro = _FakeProLikeService()
-    _wire(monkeypatch, pro, ModelTier.PRO)
+    _wire(monkeypatch, pro)
 
     a, b, c = _images(tmp_path, 3)
     result = gen_fn(
@@ -379,12 +343,11 @@ def test_the_array_wins_over_the_legacy_slots(monkeypatch, tmp_path):
 
 
 @pytest.mark.unit
-def test_pro_accepts_up_to_fourteen_references(monkeypatch, tmp_path):
-    from nanobanana_mcp_server.config.settings import ModelTier
+def test_accepts_up_to_fourteen_references(monkeypatch, tmp_path):
 
     gen_fn = _get_generate_image_fn()
     pro = _FakeProLikeService()
-    _wire(monkeypatch, pro, ModelTier.PRO)
+    _wire(monkeypatch, pro)
 
     paths = _images(tmp_path, 14)
     result = gen_fn(prompt="fuse", model_tier="pro", input_image_paths=paths)
@@ -394,32 +357,14 @@ def test_pro_accepts_up_to_fourteen_references(monkeypatch, tmp_path):
 
 @pytest.mark.unit
 def test_over_the_cap_is_a_validation_error_naming_the_limit(monkeypatch, tmp_path):
-    from nanobanana_mcp_server.config.settings import ModelTier
     from nanobanana_mcp_server.core.exceptions import ValidationError
 
     gen_fn = _get_generate_image_fn()
     pro = _FakeProLikeService()
-    _wire(monkeypatch, pro, ModelTier.PRO)
+    _wire(monkeypatch, pro)
 
     paths = _images(tmp_path, 15)
     with pytest.raises(ValidationError) as excinfo:
         gen_fn(prompt="fuse", model_tier="pro", input_image_paths=paths)
 
     assert "14" in str(excinfo.value)
-
-
-@pytest.mark.unit
-def test_flash_keeps_the_three_image_cap(monkeypatch, tmp_path):
-    """Gemini 2.5 Flash Image never supported more than 3 references."""
-    from nanobanana_mcp_server.config.settings import ModelTier
-    from nanobanana_mcp_server.core.exceptions import ValidationError
-
-    gen_fn = _get_generate_image_fn()
-    enhanced = _FakeEnhancedImageService()
-    _wire(monkeypatch, enhanced, ModelTier.FLASH, enhanced=enhanced)
-
-    paths = _images(tmp_path, 4)
-    with pytest.raises(ValidationError) as excinfo:
-        gen_fn(prompt="fuse", model_tier="flash", input_image_paths=paths)
-
-    assert "3" in str(excinfo.value)

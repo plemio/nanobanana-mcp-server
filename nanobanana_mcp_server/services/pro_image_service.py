@@ -12,10 +12,14 @@ from fastmcp.utilities.types import Image as MCPImage
 from PIL import Image as PILImage
 
 from ..config.settings import MediaResolution, ProImageConfig, ThinkingLevel
-from ..core.exceptions import ImageProcessingError, ValidationError
+from ..core.exceptions import ImageProcessingError
 from ..core.progress_tracker import ProgressContext
 from ..utils.image_utils import create_thumbnail, validate_image_format
-from ..utils.validation_utils import resolve_output_path, validate_aspect_ratio_string
+from ..utils.validation_utils import (
+    resolve_output_path,
+    validate_aspect_ratio_string,
+    validate_resolution,
+)
 from .gemini_client import GeminiClient
 from .image_storage_service import ImageStorageService
 
@@ -33,13 +37,7 @@ class ProImageService:
         self.config = config
         self.storage_service = storage_service
         self.logger = logging.getLogger(__name__)
-        model_name = config.model_name.strip().lower()
-        if model_name == "gemini-nano-banana-3":
-            self._tier_label = "nb3"
-        elif model_name == "gemini-3.1-flash-image-preview":
-            self._tier_label = "nb2"
-        else:
-            self._tier_label = "pro"
+        self._tier_label = "nb3"
 
     def generate_images(
         self,
@@ -90,11 +88,7 @@ class ProImageService:
         if media_resolution is None:
             media_resolution = self.config.default_media_resolution
 
-        if resolution.lower() == "8k" and not self.config.supports_8k:
-            raise ValidationError(
-                f"Resolution '8k' is only available with model_tier='nb3' "
-                f"(this tier is '{self._tier_label}')."
-            )
+        validate_resolution(resolution)
 
         # Validate aspect_ratio if provided
         if aspect_ratio:

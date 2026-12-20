@@ -8,6 +8,7 @@ from ..config.settings import (
     GeminiConfig,
     ModelSelectionConfig,
     NanoBanana2Config,
+    NanoBanana3Config,
     ProImageConfig,
     ServerConfig,
 )
@@ -40,6 +41,8 @@ _pro_gemini_client: GeminiClient | None = None
 _pro_image_service: ProImageService | None = None
 _nb2_gemini_client: GeminiClient | None = None
 _nb2_image_service: ProImageService | None = None
+_nb3_gemini_client: GeminiClient | None = None
+_nb3_image_service: ProImageService | None = None
 _model_selector: ModelSelector | None = None
 
 
@@ -59,6 +62,8 @@ def initialize_services(server_config: ServerConfig, gemini_config: GeminiConfig
         _pro_image_service, \
         _nb2_gemini_client, \
         _nb2_image_service, \
+        _nb3_gemini_client, \
+        _nb3_image_service, \
         _model_selector, \
         _server_config
 
@@ -98,12 +103,17 @@ def initialize_services(server_config: ServerConfig, gemini_config: GeminiConfig
     _nb2_gemini_client = GeminiClient(server_config, nb2_config)
     _nb2_image_service = ProImageService(_nb2_gemini_client, nb2_config, _image_storage_service)
 
+    nb3_config = NanoBanana3Config()
+    _nb3_gemini_client = GeminiClient(server_config, nb3_config)
+    _nb3_image_service = ProImageService(_nb3_gemini_client, nb3_config, _image_storage_service)
+
     # Create model selector
     _model_selector = ModelSelector(
         _file_image_service,  # Flash service
         _pro_image_service,  # Pro service
         _nb2_image_service,  # NB2 service
         selection_config,
+        nb3_service=_nb3_image_service,
     )
 
 
@@ -182,6 +192,13 @@ def get_nb2_image_service() -> ProImageService:
     if _nb2_image_service is None:
         raise RuntimeError("Services not initialized. Call initialize_services() first.")
     return _nb2_image_service
+
+
+def get_nb3_image_service() -> ProImageService:
+    """Get the Nano Banana 3 image service instance."""
+    if _nb3_image_service is None:
+        raise RuntimeError("Services not initialized. Call initialize_services() first.")
+    return _nb3_image_service
 
 
 def get_model_selector() -> ModelSelector:

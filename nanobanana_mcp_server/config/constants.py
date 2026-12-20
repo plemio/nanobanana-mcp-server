@@ -16,6 +16,7 @@ TEMP_FILE_SUFFIX = ".tmp"
 MAX_INPUT_IMAGES_BY_TIER = {
     "flash": 3,
     "nb2": 14,
+    "nb3": 14,
     "pro": 14,
 }
 

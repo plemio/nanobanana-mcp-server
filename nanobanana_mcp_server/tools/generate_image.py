@@ -86,15 +86,16 @@ def register_generate_image_tool(server: FastMCP):
             str | None,
             Field(
                 description="Model tier: 'flash' (legacy, 1024px), 'nb2' (4K at Flash speed, default), "
-                "'pro' (max quality, 4K), or 'auto' (smart selection). "
+                "'pro' (max quality, 4K), 'nb3' (Nano Banana 3, up to 8K; never chosen by 'auto'), "
+                "or 'auto' (smart selection). "
                 "Default: 'auto' - automatically selects nb2 or pro based on prompt."
             ),
         ] = "auto",
         resolution: Annotated[
             str | None,
             Field(
-                description="Output resolution: 'high', '4k', '2k', '1k'. "
-                "4K and 2K available with 'nb2' and 'pro' models. Default: 'high'."
+                description="Output resolution: 'high', '8k', '4k', '2k', '1k'. "
+                "4K and 2K available with 'nb2', 'nb3' and 'pro' models; 8K only with 'nb3'. Default: 'high'."
             ),
         ] = "high",
         thinking_level: Annotated[
@@ -120,7 +121,7 @@ def register_generate_image_tool(server: FastMCP):
             Field(
                 description="Optional output aspect ratio (e.g., '16:9'). "
                 "Standard: 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9. "
-                "Extreme (nb2 only): 4:1, 1:4, 8:1, 1:8."
+                "Extreme (nb2 and nb3 only): 4:1, 1:4, 8:1, 1:8."
             ),
         ] = None,
         output_path: Annotated[
@@ -299,7 +300,7 @@ def register_generate_image_tool(server: FastMCP):
                             output_path=output_path,
                             thinking_level=(
                                 ThinkingLevel(thinking_level)
-                                if (thinking_level and selected_tier == ModelTier.NB2)
+                                if (thinking_level and selected_tier in (ModelTier.NB2, ModelTier.NB3))
                                 else None
                             ),
                             use_storage=True,
@@ -327,7 +328,7 @@ def register_generate_image_tool(server: FastMCP):
                             output_path=output_path,
                             thinking_level=(
                                 ThinkingLevel(thinking_level)
-                                if (thinking_level and selected_tier == ModelTier.NB2)
+                                if (thinking_level and selected_tier in (ModelTier.NB2, ModelTier.NB3))
                                 else None
                             ),
                             use_storage=True,
@@ -370,9 +371,9 @@ def register_generate_image_tool(server: FastMCP):
                         input_images=input_images,
                         use_storage=True,
                     )
-                elif selected_tier == ModelTier.NB2:
-                    # Use NB2 service (Flash speed + Pro quality, supports thinking)
-                    logger.info(f"Using NB2 model: {model_info['model_id']}")
+                elif selected_tier in (ModelTier.NB2, ModelTier.NB3):
+                    # Use NB2/NB3 service (Flash speed + Pro quality, supports thinking)
+                    logger.info(f"Using {selected_tier.value.upper()} model: {model_info['model_id']}")
                     thumbnail_images, metadata = selected_service.generate_images(
                         prompt=prompt,
                         n=n,
@@ -481,7 +482,7 @@ def register_generate_image_tool(server: FastMCP):
                     summary_lines.append(f"📏 **Resolution**: {resolution}")
                     if enable_grounding:
                         summary_lines.append("🔍 **Grounding**: Enabled (Google Search)")
-                elif selected_tier == ModelTier.NB2:
+                elif selected_tier in (ModelTier.NB2, ModelTier.NB3):
                     if thinking_level:
                         summary_lines.append(f"🧠 **Thinking Level**: {thinking_level}")
                     summary_lines.append(f"📏 **Resolution**: {resolution}")
@@ -556,9 +557,9 @@ def register_generate_image_tool(server: FastMCP):
                 "model_id": model_info["model_id"],
                 "requested_tier": model_tier,
                 "auto_selected": tier == ModelTier.AUTO,
-                "thinking_level": thinking_level if selected_tier == ModelTier.NB2 else None,
+                "thinking_level": thinking_level if selected_tier in (ModelTier.NB2, ModelTier.NB3) else None,
                 "resolution": resolution,
-                "grounding_enabled": enable_grounding if selected_tier in (ModelTier.PRO, ModelTier.NB2) else False,
+                "grounding_enabled": enable_grounding if selected_tier in (ModelTier.PRO, ModelTier.NB2, ModelTier.NB3) else False,
                 "requested": n,
                 "returned": len(thumbnail_images),
                 "negative_prompt_applied": bool(negative_prompt),

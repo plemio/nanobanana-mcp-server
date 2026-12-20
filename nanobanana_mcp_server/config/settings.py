@@ -15,6 +15,7 @@ class ModelTier(str, Enum):
     FLASH = "flash"  # Speed-optimized (Gemini 2.5 Flash)
     PRO = "pro"  # Quality-optimized (Gemini 3 Pro)
     NB2 = "nb2"  # Nano Banana 2 (Gemini 3.1 Flash Image — Flash speed + Pro quality)
+    NB3 = "nb3"  # Nano Banana 3 (gemini-nano-banana-3, explicit choice only, up to 8K)
     AUTO = "auto"  # Automatic selection
 
 
@@ -156,6 +157,7 @@ class ProImageConfig(BaseModelConfig):
     supports_grounding: bool = True
     supports_media_resolution: bool = True
     supports_extreme_aspect_ratios: bool = False
+    supports_8k: bool = False
     enable_search_grounding: bool = True
     request_timeout: int = 90  # Pro model needs more time for 4K
 
@@ -168,6 +170,14 @@ class NanoBanana2Config(ProImageConfig):
     request_timeout: int = 60  # Flash-speed model
     supports_thinking: bool = True  # Supports Minimal/High/Dynamic thinking
     supports_extreme_aspect_ratios: bool = True  # 4:1, 1:4, 8:1, 1:8
+
+
+@dataclass
+class NanoBanana3Config(NanoBanana2Config):
+    """Gemini Nano Banana 3 configuration (explicit tier only; 1K/2K/4K/8K)."""
+
+    model_name: str = "gemini-nano-banana-3"
+    supports_8k: bool = True
 
 
 @dataclass

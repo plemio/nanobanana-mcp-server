@@ -22,6 +22,7 @@ class ModelSelector:
         pro_service: ProImageService,
         nb2_service: ProImageService,
         selection_config: ModelSelectionConfig,
+        nb3_service: ProImageService | None = None,
     ):
         """
         Initialize model selector.
@@ -35,6 +36,7 @@ class ModelSelector:
         self.flash_service = flash_service
         self.pro_service = pro_service
         self.nb2_service = nb2_service
+        self.nb3_service = nb3_service
         self.config = selection_config
         self.logger = logging.getLogger(__name__)
 
@@ -64,6 +66,12 @@ class ModelSelector:
         if requested_tier == ModelTier.NB2:
             self.logger.info("Explicit Nano Banana 2 model selection")
             return self.nb2_service, ModelTier.NB2
+
+        if requested_tier == ModelTier.NB3:
+            if self.nb3_service is None:
+                raise RuntimeError("Nano Banana 3 service is not configured.")
+            self.logger.info("Explicit Nano Banana 3 model selection")
+            return self.nb3_service, ModelTier.NB3
 
         # Auto selection logic
         if requested_tier == ModelTier.AUTO or requested_tier is None:
@@ -191,6 +199,21 @@ class ModelSelector:
                 ],
                 "best_for": "Professional assets, production-ready images",
                 "emoji": "🏆",
+            }
+        elif tier == ModelTier.NB3:
+            return {
+                "tier": "nb3",
+                "name": "Gemini Nano Banana 3",
+                "model_id": "gemini-nano-banana-3",
+                "max_resolution": "8K",
+                "features": [
+                    "1K, 2K, 4K and 8K resolution",
+                    "Google Search grounding",
+                    "Extreme aspect ratios (4:1, 1:4, 8:1, 1:8)",
+                    "Configurable thinking",
+                ],
+                "best_for": "Highest-resolution output, chosen explicitly",
+                "emoji": "🍌",
             }
         elif tier == ModelTier.NB2:
             return {

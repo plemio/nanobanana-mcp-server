@@ -174,6 +174,7 @@ class GeminiClient:
                 if resolution:
                     # Map resolution names to API image_size values
                     resolution_map = {
+                        "8k": "8K",
                         "4k": "4K",
                         "2k": "2K",
                         "1k": "1K",

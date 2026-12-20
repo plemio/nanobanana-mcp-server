@@ -15,7 +15,11 @@ from ..config.settings import MediaResolution, ProImageConfig, ThinkingLevel
 from ..core.exceptions import ImageProcessingError
 from ..core.progress_tracker import ProgressContext
 from ..utils.image_utils import create_thumbnail, validate_image_format
-from ..utils.validation_utils import resolve_output_path, validate_aspect_ratio_string
+from ..utils.validation_utils import (
+    resolve_output_path,
+    validate_aspect_ratio_string,
+    validate_resolution,
+)
 from .gemini_client import GeminiClient
 from .image_storage_service import ImageStorageService
 
@@ -33,10 +37,7 @@ class ProImageService:
         self.config = config
         self.storage_service = storage_service
         self.logger = logging.getLogger(__name__)
-        self._tier_label = {
-            "gemini-3.1-flash-image": "nb2",
-            "gemini-nano-banana-3": "nb3",
-        }.get(config.model_name.strip().lower(), "pro")
+        self._tier_label = "nb3"
 
     def generate_images(
         self,
@@ -86,6 +87,8 @@ class ProImageService:
             enable_grounding = self.config.enable_search_grounding
         if media_resolution is None:
             media_resolution = self.config.default_media_resolution
+
+        validate_resolution(resolution)
 
         # Validate aspect_ratio if provided
         if aspect_ratio:
@@ -332,6 +335,7 @@ class ProImageService:
         thinking_level: ThinkingLevel | None = None,
         media_resolution: MediaResolution | None = None,
         use_storage: bool = True,
+        resolution: str | None = None,
     ) -> tuple[list[MCPImage], list[dict[str, Any]]]:
         """
         Edit an image and return thumbnails + per-image metadata.
@@ -399,6 +403,9 @@ class ProImageService:
             progress.update(40, "Sending edit request to Gemini API...")
 
             gen_config: dict[str, Any] = {}
+            if resolution is not None:
+                validate_resolution(resolution)
+                gen_config["resolution"] = resolution
             if self.config.supports_thinking:
                 gen_config["thinking_level"] = thinking_level.value
             if self.config.supports_media_resolution:

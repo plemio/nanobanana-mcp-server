@@ -33,11 +33,10 @@ class ProImageService:
         self.config = config
         self.storage_service = storage_service
         self.logger = logging.getLogger(__name__)
-        self._tier_label = (
-            "nb2"
-            if config.model_name.strip().lower() == "gemini-3.1-flash-image-preview"
-            else "pro"
-        )
+        self._tier_label = {
+            "gemini-3.1-flash-image": "nb2",
+            "gemini-nano-banana-3": "nb3",
+        }.get(config.model_name.strip().lower(), "pro")
 
     def generate_images(
         self,

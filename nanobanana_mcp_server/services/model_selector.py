@@ -21,6 +21,7 @@ class ModelSelector:
         flash_service: ImageService,
         pro_service: ProImageService,
         nb2_service: ProImageService,
+        nb3_service: ProImageService,
         selection_config: ModelSelectionConfig,
     ):
         """
@@ -35,6 +36,7 @@ class ModelSelector:
         self.flash_service = flash_service
         self.pro_service = pro_service
         self.nb2_service = nb2_service
+        self.nb3_service = nb3_service
         self.config = selection_config
         self.logger = logging.getLogger(__name__)
 
@@ -64,6 +66,10 @@ class ModelSelector:
         if requested_tier == ModelTier.NB2:
             self.logger.info("Explicit Nano Banana 2 model selection")
             return self.nb2_service, ModelTier.NB2
+
+        if requested_tier == ModelTier.NB3:
+            self.logger.info("Explicit Nano Banana 3 model selection")
+            return self.nb3_service, ModelTier.NB3
 
         # Auto selection logic
         if requested_tier == ModelTier.AUTO or requested_tier is None:
@@ -181,7 +187,7 @@ class ModelSelector:
             return {
                 "tier": "pro",
                 "name": "Gemini 3 Pro Image",
-                "model_id": "gemini-3-pro-image-preview",
+                "model_id": "gemini-3-pro-image",
                 "max_resolution": "4K (3840px)",
                 "features": [
                     "4K resolution",
@@ -192,11 +198,26 @@ class ModelSelector:
                 "best_for": "Professional assets, production-ready images",
                 "emoji": "🏆",
             }
+        elif tier == ModelTier.NB3:
+            return {
+                "tier": "nb3",
+                "name": "Nano Banana 3",
+                "model_id": "gemini-nano-banana-3",
+                "max_resolution": "4K (3840px)",
+                "features": [
+                    "4K resolution",
+                    "Google Search grounding",
+                    "Thinking levels",
+                    "Vertex AI global region",
+                ],
+                "best_for": "Latest Nano Banana generation on Vertex AI",
+                "emoji": "🍌",
+            }
         elif tier == ModelTier.NB2:
             return {
                 "tier": "nb2",
                 "name": "Gemini 3.1 Flash Image",
-                "model_id": "gemini-3.1-flash-image-preview",
+                "model_id": "gemini-3.1-flash-image",
                 "max_resolution": "4K (3840px)",
                 "features": [
                     "Flash-speed generation",
